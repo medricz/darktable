@@ -1284,7 +1284,9 @@ static void _style_popupmenu_callback(GtkWidget *w,
   }
 
   /* if we got any styles, lets popup menu for selection */
-  GtkWidget *popover_menu = dtgtk_build_style_popover_menu(w, TRUE, user_data);
+  const dt_imageio_style_mode_t mode = dt_conf_get_bool(CONFIG_PREFIX "style_append")
+    ? DT_IMAGEIO_STYLE_APPEND : DT_IMAGEIO_STYLE_REPLACE;
+  GtkWidget *popover_menu = dtgtk_build_style_popover_menu(w, TRUE, mode, user_data);
   if(popover_menu)
   {
     gtk_popover_popup(GTK_POPOVER(popover_menu));

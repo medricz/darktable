@@ -181,7 +181,8 @@ cairo_surface_t *dt_imageio_preview(const dt_imgid_t imgid,
                                     const size_t width,
                                     const size_t height,
                                     const int history_end,
-                                    const char *style_name);
+                                    const char *style_name,
+                                    const dt_imageio_style_mode_t style_mode);
 
 G_END_DECLS
 

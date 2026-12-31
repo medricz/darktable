@@ -45,6 +45,15 @@ typedef enum dt_imageio_format_flags_t
   FORMAT_FLAGS_SUPPORT_LAYERS = 4
 } dt_imageio_format_flags_t;
 
+// how a style is combined with the history of the image, the first two are
+// stored in presets as FALSE and TRUE
+typedef enum dt_imageio_style_mode_t
+{
+  DT_IMAGEIO_STYLE_REPLACE = 0, // drop the history
+  DT_IMAGEIO_STYLE_APPEND = 1,  // add the modules as new instances
+  DT_IMAGEIO_STYLE_MERGE = 2    // as when applying the style to the image
+} dt_imageio_style_mode_t;
+
 /**
  * defines the plugin structure for image import and export.
  *
@@ -63,7 +72,7 @@ typedef struct dt_imageio_module_data_t
   int max_width, max_height;
   int width, height;
   char style[128];
-  gboolean style_append;
+  gboolean style_append; // or dt_imageio_style_mode_t
 } dt_imageio_module_data_t;
 
 struct dt_imageio_module_format_t;

@@ -1141,11 +1141,14 @@ gboolean dt_imageio_export_with_flags(const dt_imgid_t imgid,
 
   const int final_history_end = history_end == -1 ? dev.history_end : history_end;
   const gboolean use_style = !thumbnail_export && format_params->style[0] != '\0';
-  const gboolean appending = format_params->style_append != FALSE;
+  const gboolean appending = format_params->style_append == DT_IMAGEIO_STYLE_APPEND;
+  const gboolean merging = format_params->style_append == DT_IMAGEIO_STYLE_MERGE;
   //  If a style is to be applied during export, add the iop params into the history
   if(use_style)
   {
-    GList *style_items = dt_styles_get_item_list(format_params->style, FALSE, -1, TRUE);
+    GList *style_items = merging
+      ? dt_styles_get_items_to_apply(format_params->style)
+      : dt_styles_get_item_list(format_params->style, FALSE, -1, TRUE);
     if(!style_items)
     {
       dt_print(DT_DEBUG_ALWAYS,
@@ -1163,7 +1166,7 @@ gboolean dt_imageio_export_with_flags(const dt_imgid_t imgid,
 
     GList *modules_used = NULL;
 
-    if(!appending) dt_dev_pop_history_items_ext(&dev, 0);
+    if(!appending) dt_dev_pop_history_items_ext(&dev, merging ? final_history_end : 0);
 
     dt_ioppr_update_for_style_items(&dev, style_items, appending);
 
@@ -1200,14 +1203,28 @@ gboolean dt_imageio_export_with_flags(const dt_imgid_t imgid,
       {
         // get iop for this operation as we need the corresponding
         // default parameters
-        const dt_iop_module_t *module =
+        dt_iop_module_t *module =
           dt_iop_get_module_from_list(dev.iop, st_item->operation);
         if(module)
         {
+          // the defaults can differ between the first and other instances
+          const int priority = module->multi_priority;
+          const gboolean reload = merging && module->reload_defaults
+                                  && priority != st_item->multi_priority;
+          if(reload)
+          {
+            module->multi_priority = st_item->multi_priority;
+            module->reload_defaults(module);
+          }
           st_item->params_size = module->params_size;
           st_item->params = (dt_iop_params_t *)malloc(st_item->params_size);
           memcpy(st_item->params, module->default_params, module->params_size);
           autoinit = TRUE;
+          if(reload)
+          {
+            module->multi_priority = priority;
+            module->reload_defaults(module);
+          }
         }
         else
         {
@@ -1253,9 +1270,11 @@ gboolean dt_imageio_export_with_flags(const dt_imgid_t imgid,
     }
 
     dt_print(DT_DEBUG_ALWAYS,
-             "[dt_imageio_export_with_flags] %s%s%s%s%s modules:%s",
-             use_style && appending      ? "append style history " : "",
-             use_style && !appending     ? "replace style history " : "",
+             "[dt_imageio_export_with_flags] %s%s%s%s modules:%s",
+             !use_style                  ? ""
+             : appending                 ? "append style history "
+             : merging                   ? "merge style history "
+                                         : "replace style history ",
              use_style                   ? "`" : "",
              use_style && format_params  ? format_params->style : "",
              use_style                   ? "'." : "",
@@ -1746,7 +1765,8 @@ cairo_surface_t *dt_imageio_preview(const dt_imgid_t imgid,
                                     const size_t width,
                                     const size_t height,
                                     const int history_end,
-                                    const char *style_name)
+                                    const char *style_name,
+                                    const dt_imageio_style_mode_t style_mode)
 {
   dt_imageio_module_format_t buf;
   buf.mime = _preview_mime;
@@ -1759,7 +1779,7 @@ cairo_surface_t *dt_imageio_preview(const dt_imgid_t imgid,
   dat.head.max_height = height;
   dat.head.width = width;
   dat.head.height = height;
-  dat.head.style_append = TRUE;
+  dat.head.style_append = style_mode;
   dat.bpp = 8;
   dat.buf = (uint8_t *)dt_alloc_aligned(sizeof(uint32_t) * width * height);
   if(!dat.buf)

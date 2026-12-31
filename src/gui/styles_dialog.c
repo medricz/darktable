@@ -925,6 +925,7 @@ static gboolean _gui_styles_dialog_run(const gboolean edit,
 typedef struct _preview_data_t
 {
   char style_name[128];
+  dt_imageio_style_mode_t mode;
   dt_imgid_t imgid;
   gboolean first_draw;
   cairo_surface_t *surface;
@@ -940,7 +941,8 @@ static gboolean _preview_draw(GtkWidget *widget,
   _preview_data_t *data = (_preview_data_t *)user_data;
 
   if(dt_is_valid_imgid(data->imgid) && !data->first_draw && !data->surface)
-    data->surface = dt_gui_get_style_preview(data->imgid, data->style_name, data->psize);
+    data->surface = dt_gui_get_style_preview(data->imgid, data->style_name, data->mode,
+                                             data->psize);
 
   if(data->surface)
   {
@@ -959,14 +961,17 @@ static gboolean _preview_draw(GtkWidget *widget,
   return FALSE;
 }
 
-GtkWidget *dt_gui_style_content_dialog(char *name, const dt_imgid_t imgid)
+GtkWidget *dt_gui_style_content_dialog(char *name,
+                                       const dt_imgid_t imgid,
+                                       const dt_imageio_style_mode_t mode)
 {
-  static _preview_data_t data = { "", -1, FALSE, NULL, NULL, 0, 0};
+  static _preview_data_t data = { "", DT_IMAGEIO_STYLE_MERGE, -1, FALSE, NULL, NULL, 0, 0};
 
   dt_history_hash_values_t hash = { NULL, 0, NULL, 0, NULL, 0 };
   dt_history_hash_read(imgid, &hash);
 
   if(imgid != data.imgid
+     || mode != data.mode
      || g_strcmp0(data.style_name, name)
      || data.hash_len != hash.current_len
      || (data.hash_len && memcmp(data.hash, hash.current, data.hash_len)))
@@ -977,6 +982,7 @@ GtkWidget *dt_gui_style_content_dialog(char *name, const dt_imgid_t imgid)
       data.surface = NULL;
     }
     data.imgid = imgid;
+    data.mode = mode;
     g_strlcpy(data.style_name, name, sizeof(data.style_name));
     g_free(data.hash);
     data.hash = g_malloc(hash.current_len);
@@ -1095,9 +1101,10 @@ GtkWidget *dt_gui_style_content_dialog(char *name, const dt_imgid_t imgid)
 
 cairo_surface_t *dt_gui_get_style_preview(const dt_imgid_t imgid,
                                           const char *name,
+                                          const dt_imageio_style_mode_t mode,
                                           const int psize)
 {
-  cairo_surface_t *surface = dt_imageio_preview(imgid, psize, psize, -1, name);
+  cairo_surface_t *surface = dt_imageio_preview(imgid, psize, psize, -1, name, mode);
   return surface;
 }
 

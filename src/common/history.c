@@ -370,11 +370,13 @@ static dt_iop_module_t *_merge_target(dt_develop_t *dev_dest,
       {
         mod_unused = mod_dest;
       }
+      // the defaults of mod_dest can depend on the image, applying a style
+      // doesn't use those
       else if(memcmp(mod_dest->params,
-                     mod_dest->default_params,
+                     (append ? mod_dest : mod_src)->default_params,
                      mod_dest->params_size) == 0
               && memcmp(mod_dest->blend_params,
-                        mod_dest->default_blendop_params,
+                        (append ? mod_dest : mod_src)->default_blendop_params,
                         sizeof(dt_develop_blend_params_t)) == 0)
       {
         mod_default = mod_dest;
@@ -468,6 +470,11 @@ gboolean dt_history_merge_module_into_history(dt_develop_t *dev_dest,
     else
     {
       module = mod_replace;
+
+      // an instance from an undone history step has no place, it needs one now
+      if(module->iop_order == INT_MAX)
+        module->iop_order = dt_ioppr_get_iop_order(dev_dest->iop_order_list,
+                                                   module->op, module->multi_priority);
     }
 
     module->enabled = mod_src->enabled;

@@ -159,6 +159,10 @@ GList *dt_styles_get_item_list(const char *name,
                                const dt_imgid_t imgid,
                                const gboolean with_multi_name);
 
+/** get the items of a named style in the order and with the names needed for
+    applying it to an image */
+GList *dt_styles_get_items_to_apply(const char *name);
+
 /** get list of items for a named style as a nice string */
 char *dt_styles_get_item_list_as_string(const char *name);
 

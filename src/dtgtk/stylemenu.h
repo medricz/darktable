@@ -16,6 +16,8 @@
     along with darktable.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "imageio/imageio_module.h"
+
 #include <gtk/gtk.h>
 
 G_BEGIN_DECLS
@@ -31,6 +33,7 @@ GMenu *dtgtk_build_style_menu_hierarchy(gboolean allow_none,
                                         gpointer user_data);
 GtkWidget *dtgtk_build_style_popover_menu(GtkWidget *parent,
                                           gboolean allow_none,
+                                          const dt_imageio_style_mode_t preview_mode,
                                           gpointer user_data);
 
 G_END_DECLS

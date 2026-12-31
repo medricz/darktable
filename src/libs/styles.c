@@ -162,7 +162,7 @@ gboolean _styles_tooltip_callback(GtkWidget* widget,
       g_list_free(selected_image);
     }
 
-    GtkWidget *ht = dt_gui_style_content_dialog(name, imgid);
+    GtkWidget *ht = dt_gui_style_content_dialog(name, imgid, DT_IMAGEIO_STYLE_MERGE);
     dt_action_define(&darktable.control->actions_global, "styles", name, widget, NULL);
 
     return dt_shortcut_tooltip_callback(widget, x, y, keyboard_mode, tooltip, ht);

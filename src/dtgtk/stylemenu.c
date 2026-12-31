@@ -34,8 +34,6 @@ static GList *_menu_data_list = NULL;
 static GtkWidget *_styles_tooltip_factory(const char *tooltip_id,
                                           gpointer user_data)
 {
-  (void)user_data;
-
   if(!tooltip_id || !tooltip_id[0]) return NULL;
 
   dt_develop_t *dev = darktable.develop;
@@ -50,7 +48,8 @@ static GtkWidget *_styles_tooltip_factory(const char *tooltip_id,
   if(dev)
     dt_dev_write_history(dev);
 
-  GtkWidget *tooltip = dt_gui_style_content_dialog((char *)tooltip_id, imgid);
+  GtkWidget *tooltip = dt_gui_style_content_dialog((char *)tooltip_id, imgid,
+                                                   GPOINTER_TO_INT(user_data));
   if(tooltip)
     gtk_widget_show_all(tooltip);
   return tooltip;
@@ -175,6 +174,7 @@ GMenu *dtgtk_build_style_menu_hierarchy(gboolean allow_none,
 
 GtkWidget *dtgtk_build_style_popover_menu(GtkWidget *parent,
                                           gboolean allow_none,
+                                          const dt_imageio_style_mode_t preview_mode,
                                           gpointer user_data)
 {
   GMenu *menu = dtgtk_build_style_menu_hierarchy(allow_none, user_data);
@@ -183,7 +183,7 @@ GtkWidget *dtgtk_build_style_popover_menu(GtkWidget *parent,
   GtkWidget *popover_menu = dt_gui_popover_menu_from_model_full(parent,
                                                                 menu,
                                                                 _styles_tooltip_factory,
-                                                                NULL);
+                                                                GINT_TO_POINTER(preview_mode));
   g_object_unref(menu);
   return popover_menu;
 }

@@ -18,6 +18,8 @@
 
 #pragma once
 
+#include "imageio/imageio_module.h"
+
 #include <cairo.h>
 
 /** extract the style's name from the XML in the given file */
@@ -35,9 +37,14 @@ gboolean dt_gui_styles_dialog_new(const dt_imgid_t imgid);
 /** shows a dialog for editing existing style */
 void dt_gui_styles_dialog_edit(const char *name, char **new_name);
 
-cairo_surface_t *dt_gui_get_style_preview(const dt_imgid_t imgid, const char *name, const int psize);
+cairo_surface_t *dt_gui_get_style_preview(const dt_imgid_t imgid,
+                                          const char *name,
+                                          const dt_imageio_style_mode_t mode,
+                                          const int psize);
 
-GtkWidget *dt_gui_style_content_dialog(char *name, const dt_imgid_t imgid);
+GtkWidget *dt_gui_style_content_dialog(char *name,
+                                       const dt_imgid_t imgid,
+                                       const dt_imageio_style_mode_t mode);
 
 // clang-format off
 // modelines: These editor modelines have been set for all relevant files by tools/update_modelines.py

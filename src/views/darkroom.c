@@ -2062,7 +2062,8 @@ static void _darkroom_ui_apply_style_popupmenu(GtkWidget *w,
   }
 
   /* if we got any styles, lets popup menu for selection */
-  GtkWidget *popover_menu = dtgtk_build_style_popover_menu(w, FALSE, user_data);
+  GtkWidget *popover_menu = dtgtk_build_style_popover_menu(w, FALSE,
+                                                           DT_IMAGEIO_STYLE_MERGE, user_data);
   if(popover_menu)
   {
     gtk_popover_popup(GTK_POPOVER(popover_menu));

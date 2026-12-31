@@ -73,7 +73,12 @@ changes (where available).
 
 ## Bug Fixes
 
-- N/A
+- The preview of a style now looks like the image after applying it.
+  Modules that the image already has, like exposure, were used twice,
+  so the preview was often much too bright.
+
+- Exporting with a style and *replace history* no longer leaves out
+  settings of the style if the image has a second instance of a module.
 
 ## Lua
 
