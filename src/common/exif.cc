@@ -28,6 +28,14 @@
 #include <time.h>
 #include <unistd.h>
 #include <zlib.h>
+#ifdef _WIN32
+#include <io.h>
+#endif
+#ifdef __linux__
+#include <fcntl.h>
+#include <linux/magic.h>
+#include <sys/vfs.h>
+#endif
 
 #include <array>
 #include <cassert>
@@ -6933,6 +6941,86 @@ gboolean dt_exif_xmp_attach_export(const dt_imgid_t imgid,
   }
 }
 
+// create or empty the file and write content to it, returns 0 or errno.
+// with sync it waits until the content is on the disk
+static int _write_file(const char *filename, const std::string &content, const gboolean sync)
+{
+  // Using std::ofstream isn't possible here -- on Windows it
+  // doesn't support Unicode filenames with mingw.
+  FILE *fout = g_fopen(filename, "wb");
+  if(!fout) return errno;
+
+  int err = fwrite(content.data(), 1, content.size(), fout) == content.size()
+            && fflush(fout) == 0 ? 0 : errno;
+  if(sync && !err)
+  {
+#ifdef _WIN32
+    const int result = _commit(_fileno(fout));
+#else
+    const int result = fsync(fileno(fout));
+#endif
+    // not all file systems can sync
+    if(result != 0 && errno != EINVAL && errno != ENOSYS && errno != ENOTSUP) err = errno;
+  }
+  if(fclose(fout) != 0 && !err) err = errno;
+  return err;
+}
+
+// write the sidecar so that a full disk or a crash can't destroy the edits in the
+// old one, returns 0 or errno
+static int _write_sidecar(const char *filename, const std::string &content)
+{
+  GStatBuf old_st, tmp_st;
+  if(g_lstat(filename, &old_st) != 0)
+  {
+    const int err = _write_file(filename, content, FALSE);
+    if(err) g_unlink(filename);
+    return err;
+  }
+
+  // a link to a file that isn't there yet is fine
+  if(g_access(filename, W_OK) != 0 && errno != ENOENT) return errno;
+
+  gchar *tmp = g_strdup_printf("%s.tmp", filename);
+  g_unlink(tmp); // left by a crash
+  int err = _write_file(tmp, content, TRUE);
+  const gboolean has_tmp = g_lstat(tmp, &tmp_st) == 0;
+
+  // a new file would break links and change the owner, so write directly then.
+  // also if there can't be a new file because of permissions or a very long name,
+  // but not after other errors: on a full disk that would destroy the old content
+  const gboolean replace = !err
+                           && S_ISREG(old_st.st_mode)
+                           && old_st.st_nlink == 1
+                           && old_st.st_uid == tmp_st.st_uid
+                           && old_st.st_gid == tmp_st.st_gid
+                           && g_chmod(tmp, old_st.st_mode & 07777) == 0
+                           && g_rename(tmp, filename) == 0;
+#ifdef __linux__
+  // FAT reuses the space of the old file before the rename is on the disk
+  struct statfs fs;
+  if(replace && statfs(filename, &fs) == 0 && fs.f_type == MSDOS_SUPER_MAGIC)
+  {
+    const int fd = g_open(filename, O_RDONLY);
+    if(fd >= 0) fsync(fd);
+    if(fd >= 0) close(fd);
+  }
+#endif
+
+  const gboolean direct = !err || err == EACCES || err == EPERM || err == ENAMETOOLONG;
+  if(!replace && direct)
+  {
+    const gboolean complete = !err;
+    err = _write_file(filename, content, FALSE);
+    // the old content is gone, so keep the new one at least
+    if(err && complete && g_rename(tmp, filename) == 0) err = 0;
+  }
+
+  if(has_tmp) g_unlink(tmp);
+  g_free(tmp);
+  return err;
+}
+
 // Write XMP sidecar file: returns TRUE in case of errors.
 gboolean dt_exif_xmp_write(const dt_imgid_t imgid,
                            const char *filename,
@@ -7015,21 +7103,12 @@ gboolean dt_exif_xmp_write(const dt_imgid_t imgid,
 
     if(write_sidecar)
     {
-      // Using std::ofstream isn't possible here -- on Windows it
-      // doesn't support Unicode filenames with mingw.
-      errno = 0;
-      FILE *fout = g_fopen(filename, "wb");
-      if(fout)
-      {
-        fprintf(fout, "%s", xml_header);
-        fprintf(fout, "%s", xmpPacket.c_str());
-        fclose(fout);
-      }
-      else
+      const int err = _write_sidecar(filename, xml_header + xmpPacket);
+      if(err)
       {
         dt_print(DT_DEBUG_ALWAYS,
-                 "cannot write XMP file '%s': '%s'", filename, strerror(errno));
-        dt_control_log(_("cannot write XMP file '%s': '%s'"), filename, strerror(errno));
+                 "cannot write XMP file '%s': '%s'", filename, strerror(err));
+        dt_control_log(_("cannot write XMP file '%s': '%s'"), filename, strerror(err));
         return TRUE;
       }
     }

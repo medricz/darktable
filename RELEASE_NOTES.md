@@ -73,7 +73,9 @@ changes (where available).
 
 ## Bug Fixes
 
-- N/A
+- An XMP sidecar file is no longer damaged when it can't be written
+  completely, for example on a full disk. The old file is kept and a
+  message is shown.
 
 ## Lua
 
