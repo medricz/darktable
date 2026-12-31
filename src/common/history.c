@@ -448,6 +448,11 @@ gboolean dt_history_merge_module_into_history(dt_develop_t *dev_dest,
       dt_iop_module_t *base =
         dt_iop_get_module_by_op_priority(dev_dest->iop, mod_src->op, -1);
 
+      // when pasting from an image, the module order can already have a place for
+      // this instance. Duplicating adds another one, so keep the list as it is now
+      GList *iop_order_list =
+        dev_src ? dt_ioppr_iop_order_copy_deep(dev_dest->iop_order_list) : NULL;
+
       module = dt_dev_module_duplicate_ext(dev_dest, base, FALSE);
 
       if(!module)
@@ -456,9 +461,27 @@ gboolean dt_history_merge_module_into_history(dt_develop_t *dev_dest,
                  "[dt_history_merge_module_into_history]"
                  " can't load module %s", mod_src->op);
         module_added = FALSE;
+        dt_ioppr_iop_order_list_free(iop_order_list);
       }
       else
       {
+        // take the number of the source if it has a place and no instance here uses it
+        if(dt_ioppr_get_iop_order_link(iop_order_list, mod_src->op,
+                                       mod_src->multi_priority)
+           && !dt_iop_get_module_by_op_priority(dev_dest->iop, mod_src->op,
+                                                mod_src->multi_priority))
+          dt_iop_update_multi_priority(module, mod_src->multi_priority);
+
+        // never leave two places for the same number
+        if(dt_ioppr_get_iop_order_link(iop_order_list, mod_src->op,
+                                       module->multi_priority))
+        {
+          dt_ioppr_iop_order_list_free(dev_dest->iop_order_list);
+          dev_dest->iop_order_list = iop_order_list;
+        }
+        else
+          dt_ioppr_iop_order_list_free(iop_order_list);
+
         dt_ioppr_resync_modules_order(dev_dest);
 
         // and record this module as we don't want to reuse it later
@@ -830,6 +853,19 @@ static gboolean _skip_copy(const int flags,
         && !_input_specific_copy_allowed(imgid, dest_imgid));
 }
 
+// the number of an instance if the first one of its module is in the list too, else 0
+static int _paste_position(GList *modules, const dt_iop_module_t *module)
+{
+  return dt_iop_get_module_by_op_priority(modules, module->op, 0)
+    ? module->multi_priority
+    : 0;
+}
+
+static gint _compare_paste_position(gconstpointer a, gconstpointer b, gpointer modules)
+{
+  return _paste_position(modules, a) - _paste_position(modules, b);
+}
+
 static gboolean _history_copy_and_paste_on_image_merge(const dt_imgid_t imgid,
                                                        const dt_imgid_t dest_imgid,
                                                        GList *ops,
@@ -922,7 +958,8 @@ static gboolean _history_copy_and_paste_on_image_merge(const dt_imgid_t imgid,
                  sizeof(dt_develop_blend_params_t));
 
           mod_list = g_list_prepend(mod_list, hist->module);
-          autoinit_list = g_list_prepend(autoinit_list, GINT_TO_POINTER(autoinit));
+          if(autoinit)
+            autoinit_list = g_list_prepend(autoinit_list, hist->module);
         }
       }
     }
@@ -947,32 +984,35 @@ static gboolean _history_copy_and_paste_on_image_merge(const dt_imgid_t imgid,
          && (copy_full || !_skip_copy(mod_src->flags(), imgid, dest_imgid))
         )
       {
-        const gboolean autoinit = FALSE;
-
         mod_list = g_list_prepend(mod_list, mod_src);
-        autoinit_list = g_list_prepend(autoinit_list, GINT_TO_POINTER(autoinit));
       }
     }
   }
 
   // list were built in reverse order, so un-reverse it
   mod_list = g_list_reverse(mod_list);
-  autoinit_list = g_list_reverse(autoinit_list);
+
+  // start with the first instances. otherwise another instance that comes earlier
+  // in the pipe can take the first one on the target, and each paste adds one more.
+  // without the first one there is nothing to protect, so keep the order then
+  if(copy_iop_order)
+  {
+    GList *modules = g_list_copy(mod_list);
+    mod_list = g_list_sort_with_data(mod_list, _compare_paste_position, modules);
+    g_list_free(modules);
+  }
 
   // update iop-order list to have entries for the new modules
   if(!copy_iop_order)
     dt_ioppr_update_for_modules(dev_dest, mod_list, FALSE);
 
-  GList *ai = autoinit_list;
-
   for(GList *l = mod_list; l; l = g_list_next(l))
   {
     dt_iop_module_t *mod = l->data;
-    const gboolean autoinit = GPOINTER_TO_INT(ai->data);
+    const gboolean autoinit = g_list_find(autoinit_list, mod) != NULL;
 
     dt_history_merge_module_into_history
       (dev_dest, dev_src, mod, &modules_used, FALSE, autoinit);
-    ai = g_list_next(ai);
   }
 
   // update iop-order list to have entries for the new modules
@@ -1223,11 +1263,9 @@ gboolean dt_history_copy_and_paste_on_image(const dt_imgid_t imgid,
   hist->imgid = dest_imgid;
   dt_history_snapshot_undo_create(hist->imgid, &hist->before, &hist->before_history_end);
 
-  GList *iop_list = NULL;
-
   if(copy_iop_order)
   {
-    iop_list = dt_ioppr_get_iop_order_list(imgid, FALSE);
+    GList *iop_list = dt_ioppr_get_iop_order_list(imgid, FALSE);
 
     // but we also want to keep the multi-instance on the destination if merge is active
     if(merge)
@@ -1242,6 +1280,7 @@ gboolean dt_history_copy_and_paste_on_image(const dt_imgid_t imgid,
       g_list_free_full(mi_iop_list, g_free);
     }
     dt_ioppr_write_iop_order_list(iop_list, dest_imgid);
+    g_list_free_full(iop_list, g_free);
   }
 
   const gboolean ret_val = merge
@@ -1256,12 +1295,6 @@ gboolean dt_history_copy_and_paste_on_image(const dt_imgid_t imgid,
     dt_print(DT_DEBUG_ALWAYS, "[dt_history_copy_and_paste_on_image] raster masks of image %d"
              " could not be copied to image %d", imgid, dest_imgid);
     dt_control_log(_("raster masks could not be copied to the pasted history"));
-  }
-
-  if(iop_list)
-  {
-    dt_ioppr_write_iop_order_list(iop_list, dest_imgid);
-    g_list_free_full(iop_list, g_free);
   }
 
   dt_history_snapshot_undo_create(hist->imgid, &hist->after, &hist->after_history_end);

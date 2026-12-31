@@ -73,7 +73,9 @@ changes (where available).
 
 ## Bug Fixes
 
-- N/A
+- Fixed pasting an edit with several instances of a module: some of
+  them were missing on the target image if another instance had been
+  deleted or the history had been reset before copying.
 
 ## Lua
 
