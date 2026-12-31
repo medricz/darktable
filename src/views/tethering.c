@@ -513,7 +513,7 @@ static const char *_camera_request_image_filename(const dt_camera_t *camera,
   /* update import session with original filename so that $(FILE_EXTENSION)
    *     and alike can be expanded. */
   dt_import_session_set_filename(lib->session, filename);
-  const gchar *file = dt_import_session_filename(lib->session, FALSE);
+  const gchar *file = dt_import_session_filename(lib->session, FALSE, NULL);
 
   if(file == NULL) return NULL;
 

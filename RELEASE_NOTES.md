@@ -73,7 +73,8 @@ changes (where available).
 
 ## Bug Fixes
 
-- N/A
+- Importing raw files with JPEGs by *copy & import* no longer overwrites
+  images of an earlier import that got the same number.
 
 ## Lua
 

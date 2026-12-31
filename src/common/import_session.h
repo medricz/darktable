@@ -53,8 +53,12 @@ dt_filmid_t dt_import_session_film_id(const struct dt_import_session_t *self);
 const char *dt_import_session_name(const struct dt_import_session_t *self);
 /** \brief get import session filename.
     \param[in] current If TRUE the current filename will be returned without evaluating a new filename.
+    \param[in] others other files of the same image, e.g. the JPEG next to a raw file. They get the
+    same name with their own extension, so that must be free too.
  */
-const char *dt_import_session_filename(struct dt_import_session_t *self, gboolean use_filename);
+const char *dt_import_session_filename(struct dt_import_session_t *self,
+                                       gboolean use_filename,
+                                       const GList *others);
 /** \brief get import session path
     \param[in] use_filename If TRUE the filename passed by dt_import_session_set_filename will be returned
     without evaluating a new filename.

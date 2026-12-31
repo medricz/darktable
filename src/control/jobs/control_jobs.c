@@ -2997,6 +2997,7 @@ void dt_control_write_sidecar_files()
 }
 
 static int _control_import_image_copy(const char *filename,
+                                      const GList *next_files,
                                       char **prev_filename,
                                       char **prev_output,
                                       struct dt_import_session_t *session,
@@ -3033,10 +3034,23 @@ static int _control_import_image_copy(const char *filename,
     dt_import_session_set_filename(session, basename);
     const char *output_path = dt_import_session_path(session, FALSE);
     const gboolean use_filename = dt_conf_get_bool("session/use_filename");
-    const char *fname = dt_import_session_filename(session, use_filename);
+
+    // the images are sorted, so the other files of this one come next
+    GList *others = NULL;
+    for(const GList *f = next_files;
+        f && dt_has_same_path_basename(filename, f->data);
+        f = g_list_next(f))
+      others = g_list_prepend(others, f->data);
+    const char *fname = dt_import_session_filename(session, use_filename, others);
+    g_list_free(others);
+    g_free(basename);
+    if(!fname)
+    {
+      g_free(data);
+      return -1;
+    }
 
     output = g_build_filename(output_path, fname, NULL);
-    g_free(basename);
   }
 
   if(!g_file_set_contents(output, data, size, NULL))
@@ -3221,7 +3235,7 @@ static int32_t _control_import_job_run(dt_job_t *job)
   {
     if(data->session)
     {
-      filmid = _control_import_image_copy((char *)img->data,
+      filmid = _control_import_image_copy((char *)img->data, g_list_next(img),
                                           &prev_filename, &prev_output,
                                           data->session, &imgs);
       if(filmid != -1 && first_filmid == -1)

@@ -292,13 +292,23 @@ static const char *_camera_request_image_filename(const dt_camera_t *camera,
                                                   void *data)
 {
   const gchar *file;
-  struct dt_camera_shared_t *shared;
-  shared = (dt_camera_shared_t *)data;
+  const dt_camera_import_t *t = data;
+  const struct dt_camera_shared_t *shared = &t->shared;
   const gboolean use_filename = dt_conf_get_bool("session/use_filename");
 
   dt_import_session_set_filename(shared->session, filename);
   dt_import_session_set_exif_basic_info(shared->session, basic_exif);
-  file = dt_import_session_filename(shared->session, use_filename);
+
+  GList *others = NULL;
+  for(const GList *image = t->images; image; image = g_list_next(image))
+  {
+    const char *slash = strrchr(image->data, '/');
+    const char *name = slash ? slash + 1 : image->data;
+    if(dt_has_same_path_basename(filename, name))
+      others = g_list_prepend(others, (gpointer)name);
+  }
+  file = dt_import_session_filename(shared->session, use_filename, others);
+  g_list_free(others);
 
   if(file == NULL) return NULL;
 

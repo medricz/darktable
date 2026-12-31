@@ -21,6 +21,7 @@
 #include "common/film.h"
 #include "common/image.h"
 #include "common/import_session.h"
+#include "common/utility.h"
 #include "common/variables.h"
 #include "control/conf.h"
 #include "control/control.h"
@@ -242,10 +243,25 @@ static char *_import_session_filename_from_pattern(dt_import_session_t *self, gc
   return g_strchomp(result_fname);
 }
 
+// a name is only free if the other files of the image can use it too
+static gboolean _name_is_taken(const char *fname, const GList *others)
+{
+  gboolean taken = g_file_test(fname, G_FILE_TEST_EXISTS);
+  for(const GList *o = others; o && !taken; o = g_list_next(o))
+  {
+    char *other = dt_copy_filename_extension(fname, o->data);
+    taken = other && g_file_test(other, G_FILE_TEST_EXISTS);
+    g_free(other);
+  }
+  return taken;
+}
+
 /* This returns a unique filename using session path **and** the filename.
    If use_filename is true we will use the original filename otherwise use the pattern.
 */
-const char *dt_import_session_filename(dt_import_session_t *self, const gboolean use_filename)
+const char *dt_import_session_filename(dt_import_session_t *self,
+                                       const gboolean use_filename,
+                                       const GList *others)
 {
   gchar *result_fname = NULL;
 
@@ -270,7 +286,7 @@ const char *dt_import_session_filename(dt_import_session_t *self, const gboolean
 
   char *fname = g_build_path(G_DIR_SEPARATOR_S, path, result_fname, (char *)NULL);
   char *previous_fname = fname;
-  if(g_file_test(fname, G_FILE_TEST_EXISTS))
+  if(_name_is_taken(fname, others))
   {
     dt_print(DT_DEBUG_ALWAYS, "[import_session] File %s exists", fname);
     do
@@ -296,7 +312,7 @@ const char *dt_import_session_filename(dt_import_session_t *self, const gboolean
       g_free(previous_fname);
       previous_fname = fname;
 
-    } while(g_file_test(fname, G_FILE_TEST_EXISTS));
+    } while(_name_is_taken(fname, others));
   }
 
   self->vp->conflict = 0;

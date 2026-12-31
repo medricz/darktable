@@ -21,6 +21,7 @@
 #include <setjmp.h>
 #include <string.h>
 #include <cmocka.h>
+#include <glib/gstdio.h>
 
 #include "catalog_fixture.h"
 #include "common/database.h"
@@ -29,6 +30,8 @@
 #include "common/grouping.h"
 #include "common/image.h"
 #include "common/image_cache.h"
+#include "common/import_session.h"
+#include "control/conf.h"
 
 static int _count(const char *query)
 {
@@ -312,6 +315,49 @@ static void test_group_members(void **state)
   assert_int_equal(_count("SELECT COUNT(*) FROM main.selected_images"), 2);
 }
 
+static void test_import_pair_filename(void **state)
+{
+  gchar *dir = g_dir_make_tmp("dt-import-XXXXXX", NULL);
+  assert_non_null(dir);
+  gchar *old_jpg = g_build_filename(dir, "0001.JPG", NULL);
+  assert_true(g_file_set_contents(old_jpg, "old", -1, NULL));
+
+  gchar *base = dt_conf_get_string("session/base_directory_pattern");
+  gchar *sub = dt_conf_get_string("session/sub_directory_pattern");
+  gchar *pattern = dt_conf_get_string("session/filename_pattern");
+  dt_conf_set_string("session/base_directory_pattern", dir);
+  dt_conf_set_string("session/sub_directory_pattern", "");
+  dt_conf_set_string("session/filename_pattern", "$(SEQUENCE).$(FILE_EXTENSION)");
+
+  struct dt_import_session_t *session = dt_import_session_new();
+  dt_import_session_set_filename(session, "IMG_8.CR2");
+  assert_non_null(dt_import_session_path(session, FALSE));
+  gchar *alone = g_strdup(dt_import_session_filename(session, FALSE, NULL));
+
+  // the JPEG gets the name of the raw file, that must not be 0001.JPG
+  GList *others = g_list_prepend(NULL, "IMG_8.JPG");
+  gchar *pair = g_strdup(dt_import_session_filename(session, FALSE, others));
+  g_list_free(others);
+
+  dt_import_session_destroy(session);
+  dt_conf_set_string("session/base_directory_pattern", base);
+  dt_conf_set_string("session/sub_directory_pattern", sub);
+  dt_conf_set_string("session/filename_pattern", pattern);
+
+  assert_string_equal(alone, "0001.CR2");
+  assert_string_equal(pair, "0002.CR2");
+
+  g_unlink(old_jpg);
+  g_rmdir(dir);
+  g_free(alone);
+  g_free(pair);
+  g_free(base);
+  g_free(sub);
+  g_free(pattern);
+  g_free(old_jpg);
+  g_free(dir);
+}
+
 int main(int argc, char *argv[])
 {
   const struct CMUnitTest tests[] = {
@@ -326,6 +372,7 @@ int main(int argc, char *argv[])
     cmocka_unit_test(test_film_by_access),
     cmocka_unit_test(test_jobs_queries),
     cmocka_unit_test(test_group_members),
+    cmocka_unit_test(test_import_pair_filename),
   };
   return cmocka_run_group_tests(tests, dt_test_catalog_setup, dt_test_catalog_teardown);
 }
