@@ -312,6 +312,74 @@ static void test_group_members(void **state)
   assert_int_equal(_count("SELECT COUNT(*) FROM main.selected_images"), 2);
 }
 
+// IMG.jpg next to IMG_12.jpg: the sidecar of the second image isn't a
+// duplicate of the first one
+static void test_numbered_images(void **state)
+{
+  gchar *dir = g_dir_make_tmp("dt-film-XXXXXX", NULL);
+  assert_non_null(dir);
+  // IMG_02.jpg.xmp has no image, so it's a real duplicate of IMG.jpg
+  const char *names[] = { "IMG.jpg", "IMG_01.jpg", "IMG_12.jpg",
+                          "IMG.jpg.xmp", "IMG_01.jpg.xmp", "IMG_02.jpg.xmp", "IMG_12.jpg.xmp" };
+  const char *sidecar =
+    "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">"
+    "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+    "<rdf:Description xmlns:xmpMM=\"http://ns.adobe.com/xap/1.0/mm/\""
+    " xmpMM:DerivedFrom=\"%s\"/></rdf:RDF></x:xmpmeta>";
+  gchar *paths[G_N_ELEMENTS(names)];
+  for(int i = 0; i < G_N_ELEMENTS(names); i++)
+  {
+    paths[i] = g_build_filename(dir, names[i], NULL);
+    assert_true(g_file_set_contents(paths[i], "x", 1, NULL));
+  }
+
+  GList *found = dt_image_find_duplicates(paths[0]);
+  assert_int_equal(g_list_length(found), 2);
+  assert_string_equal(found->data, paths[3]);
+  assert_string_equal(found->next->data, paths[5]);
+  g_list_free_full(found, g_free);
+
+  found = dt_image_find_duplicates(paths[2]);
+  assert_int_equal(g_list_length(found), 1);
+  assert_string_equal(found->data, paths[6]);
+  g_list_free_full(found, g_free);
+
+  // the image IMG_01.jpg was added later, its sidecar still is the one of the duplicate
+  for(int i = 0; i < 2; i++)
+  {
+    gchar *content = g_strdup_printf(sidecar, names[i]);
+    assert_true(g_file_set_contents(paths[4], content, -1, NULL));
+    g_free(content);
+    found = dt_image_find_duplicates(paths[0]);
+    assert_int_equal(g_list_length(found), i ? 2 : 3);
+    g_list_free_full(found, g_free);
+  }
+
+  // a new duplicate doesn't take the sidecar name of another image
+  for(int i = 3; i < G_N_ELEMENTS(names); i++) g_unlink(paths[i]);
+  dt_film_t film;
+  dt_film_init(&film);
+  const dt_filmid_t filmid = dt_film_new(&film, dir);
+  const dt_imgid_t imgid = dt_image_import(filmid, paths[0], TRUE, FALSE);
+  assert_true(dt_is_valid_imgid(imgid));
+  const dt_imgid_t dup = dt_image_duplicate(imgid);
+  assert_true(dt_is_valid_imgid(dup));
+  gchar *q = g_strdup_printf("SELECT version FROM main.images WHERE id = %d", dup);
+  assert_int_equal(_count(q), 2);
+  g_free(q);
+
+  for(int i = 0; i < G_N_ELEMENTS(names); i++)
+  {
+    g_unlink(paths[i]);
+    g_free(paths[i]);
+  }
+  gchar *dupxmp = g_build_filename(dir, "IMG_02.jpg.xmp", NULL);
+  g_unlink(dupxmp);
+  g_free(dupxmp);
+  g_rmdir(dir);
+  g_free(dir);
+}
+
 int main(int argc, char *argv[])
 {
   const struct CMUnitTest tests[] = {
@@ -326,6 +394,7 @@ int main(int argc, char *argv[])
     cmocka_unit_test(test_film_by_access),
     cmocka_unit_test(test_jobs_queries),
     cmocka_unit_test(test_group_members),
+    cmocka_unit_test(test_numbered_images),
   };
   return cmocka_run_group_tests(tests, dt_test_catalog_setup, dt_test_catalog_teardown);
 }

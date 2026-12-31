@@ -147,7 +147,8 @@ void dt_dtdata_sweep(const dt_imgid_t imgid);
 
 /** every sidecar of an image file and its duplicates, "<name>.<ext>.dtdata"
     and "<name>_<digits>.<ext>.dtdata" beside it, whether or not an xmp
-    exists. a GList of paths, free with g_list_free_full(list, g_free) */
+    exists. "IMG_1.jpg.dtdata" is left out when it belongs to an image
+    "IMG_1.jpg". a GList of paths, free with g_list_free_full(list, g_free) */
 GList *dt_dtdata_find_all(const char *image_path);
 
 /* file-level primitives, on explicit sidecar paths. the imgid functions

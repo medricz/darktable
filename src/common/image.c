@@ -1702,6 +1702,8 @@ static int32_t _image_get_possible_version(const dt_imgid_t imgid,
   {
     g_strlcpy(versionpath, imgpath, sizeof(versionpath));
     dt_image_path_append_version_no_db(version, versionpath, sizeof(versionpath));
+    // the sidecar with this number belongs to another image
+    if(g_file_test(versionpath, G_FILE_TEST_EXISTS)) continue;
     const size_t len = strlen(versionpath);
     g_snprintf(versionpath + len, sizeof(versionpath) - len, "%s", ".xmp");
     if(!(g_file_test(versionpath, G_FILE_TEST_EXISTS) && g_file_test(versionpath, G_FILE_TEST_IS_REGULAR)))
@@ -2030,6 +2032,22 @@ static gboolean _valid_glob_match(const char *const name, size_t offset)
 }
 #endif /* !_WIN32 */
 
+gboolean dt_image_is_other_image(const char *filename, const char *duplicate)
+{
+  // the original has no number in its sidecar name
+  if(strlen(filename) == strlen(duplicate)
+     || !g_file_test(duplicate, G_FILE_TEST_EXISTS))
+    return FALSE;
+
+  // the sidecar has the name of the image it was written for
+  gchar *xmpfile = g_strconcat(duplicate, ".xmp", NULL);
+  gchar *name = g_path_get_basename(filename);
+  const gboolean derived = dt_exif_xmp_is_derived_from(xmpfile, name);
+  g_free(name);
+  g_free(xmpfile);
+  return !derived || dt_is_valid_imgid(dt_image_get_id_full_path(duplicate));
+}
+
 GList* dt_image_find_duplicates(const char* filename)
 {
   // find all duplicates of an image by looking for all possible
@@ -2087,11 +2105,27 @@ GList* dt_image_find_duplicates(const char* filename)
     }
   }
   // we built the list in reverse order for speed, so un-reverse it
-  return g_list_reverse(files);
+  files = g_list_reverse(files);
 
 #else
-  return win_image_find_duplicates(filename);
+  GList *files = win_image_find_duplicates(filename);
 #endif
+
+  // leave out sidecars of other images
+  for(GList *iter = files; iter; )
+  {
+    GList *next = g_list_next(iter);
+    gchar *xmpfile = iter->data;
+    gchar *duplicate = g_strndup(xmpfile, strlen(xmpfile) - strlen(".xmp"));
+    if(dt_image_is_other_image(filename, duplicate))
+    {
+      g_free(xmpfile);
+      files = g_list_delete_link(files, iter);
+    }
+    g_free(duplicate);
+    iter = next;
+  }
+  return files;
 }
 
 // Search for duplicate's sidecar files and import them if found and not in DB yet

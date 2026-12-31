@@ -567,6 +567,10 @@ int dt_image_get_xmp_rating(const dt_image_t *img);
 int dt_image_get_xmp_rating_from_flags(const int flags);
 /** finds all xmp duplicates for the given image in the database. */
 GList* dt_image_find_duplicates(const char* filename);
+/** "IMG_01.jpg.xmp" is the sidecar of the first duplicate of "IMG.jpg", but also
+    of an image "IMG_01.jpg". TRUE if there is such an image and the sidecar
+    was not written for the duplicate or the image is in the library */
+gboolean dt_image_is_other_image(const char *filename, const char *duplicate);
 /** get image id by filename */
 dt_imgid_t dt_image_get_id_full_path(const gchar *filename);
 /** get image id by film_id and filename */

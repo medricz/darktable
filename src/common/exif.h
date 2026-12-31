@@ -124,6 +124,9 @@ char *dt_exif_xmp_read_string(const dt_imgid_t imgid);
 /** read xmp sidecar file. Returns TRUE in case of any error*/
 gboolean dt_exif_xmp_read(dt_image_t *img, const char *filename, const gboolean history_only);
 
+/** TRUE if the xmp sidecar was written for an image with this file name */
+gboolean dt_exif_xmp_is_derived_from(const char *xmpfile, const char *name);
+
 /** apply default import metadata */
 void dt_exif_apply_default_metadata(dt_image_t *img);
 

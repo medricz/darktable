@@ -6279,6 +6279,25 @@ static void _exif_xmp_read_data_export(Exiv2::XmpData &xmpData,
   g_free(iop_order_list);
 }
 
+gboolean dt_exif_xmp_is_derived_from(const char *xmpfile, const char *name)
+{
+  try
+  {
+    Lock lock;
+    std::unique_ptr<Exiv2::Image> image(Exiv2::ImageFactory::open(WIDEN(xmpfile)));
+    image->readMetadata();
+    Exiv2::XmpData &xmpData = image->xmpData();
+    const Exiv2::XmpData::const_iterator pos =
+      xmpData.findKey(Exiv2::XmpKey("Xmp.xmpMM.DerivedFrom"));
+    return pos != xmpData.end() && pos->toString() == name;
+  }
+  catch(const Exiv2::AnyError &e)
+  {
+    // no sidecar, or one that can't be read
+    return FALSE;
+  }
+}
+
 char *dt_exif_xmp_read_string(const dt_imgid_t imgid)
 {
   try

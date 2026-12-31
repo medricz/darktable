@@ -505,7 +505,9 @@ static void test_find_all(void **state)
   _fixture_t *f = *state;
   const char *names[] = { "IMG_0001.RAF.dtdata", "IMG_0001_01.RAF.dtdata", "IMG_0001_1234.RAF.dtdata",
                           "IMG_0001.RAF.xmp", "IMG_00012.RAF.dtdata", "IMG_0001_ab.RAF.dtdata",
-                          "IMG_0001_.RAF.dtdata", "IMG_0001_01.JPG.dtdata", "IMG_0002.RAF.dtdata", NULL };
+                          "IMG_0001_.RAF.dtdata", "IMG_0001_01.JPG.dtdata", "IMG_0002.RAF.dtdata",
+                          // another image with its own data
+                          "IMG_0001_2.RAF", "IMG_0001_2.RAF.dtdata", NULL };
   for(int i = 0; names[i]; i++)
   {
     gchar *p = g_build_filename(f->dir, names[i], NULL);

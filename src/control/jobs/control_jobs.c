@@ -1456,6 +1456,11 @@ static int32_t _control_delete_images_job_run(dt_job_t *job)
 
     const int duplicates = dt_image_count_same_file(imgid);
 
+    char sidecar[PATH_MAX] = { 0 };
+    g_strlcpy(sidecar, filename, sizeof(sidecar));
+    dt_image_path_append_version(imgid, sidecar, sizeof(sidecar));
+    const gboolean other = dt_image_is_other_image(filename, sidecar);
+
     // remove from disk:
     if(duplicates == 1)
     {
@@ -1475,6 +1480,7 @@ static int32_t _control_delete_images_job_run(dt_job_t *job)
         snprintf(imgidstr, sizeof(imgidstr), "%d", imgid);
         _set_remove_flag(imgidstr);
         dt_image_remove(imgid);
+        if(other) dt_image_synch_all_xmp(sidecar);
 
         if(delete_status == _DT_DELETE_STATUS_DELETED)
         {
@@ -1484,6 +1490,8 @@ static int32_t _control_delete_images_job_run(dt_job_t *job)
           // no need to keep them as the source data file is gone.
 
           GList *files = dt_image_find_duplicates(filename);
+          // look for these now, the xmp files tell whose they are
+          GList *data = dt_dtdata_find_all(filename);
 
           for(GList *file_iter = files; file_iter; file_iter = g_list_next(file_iter))
           {
@@ -1497,15 +1505,14 @@ static int32_t _control_delete_images_job_run(dt_job_t *job)
           // writing an xmp may not exist yet while the .dtdata does
           if(delete_status == _DT_DELETE_STATUS_DELETED)
           {
-            GList *data = dt_dtdata_find_all(filename);
             for(GList *l = data; l; l = g_list_next(l))
             {
               delete_status = delete_file_from_disk(l->data, &delete_on_error);
               if(delete_status != _DT_DELETE_STATUS_DELETED)
                 break;
             }
-            g_list_free_full(data, g_free);
           }
+          g_list_free_full(data, g_free);
         }
       }
       else
@@ -1519,7 +1526,7 @@ static int32_t _control_delete_images_job_run(dt_job_t *job)
       // don't remove the actual source data if there are further duplicates using it;
       // just delete the xmp file of the duplicate selected.
 
-      dt_image_path_append_version(imgid, filename, sizeof(filename));
+      g_strlcpy(filename, sidecar, sizeof(filename));
       char datafile[PATH_MAX] = { 0 };
       dt_dtdata_path_for_image(filename, datafile, sizeof(datafile));
       g_strlcat(filename, ".xmp", sizeof(filename));
@@ -1528,6 +1535,13 @@ static int32_t _control_delete_images_job_run(dt_job_t *job)
       snprintf(imgidstr, sizeof(imgidstr), "%d", imgid);
       _set_remove_flag(imgidstr);
       dt_image_remove(imgid);
+
+      if(other)
+      {
+        // the sidecar belongs to another image, give it back its own edits
+        dt_image_synch_all_xmp(sidecar);
+        goto delete_next_file;
+      }
 
       // ... and delete afterwards because removing will re-write the XMP
       delete_status = delete_file_from_disk(filename, &delete_on_error);

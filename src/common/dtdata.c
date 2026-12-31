@@ -574,6 +574,11 @@ GList *dt_dtdata_find_all(const char *image_path)
       for(const char *c = v + 1; c < vend; c++)
         if(!g_ascii_isdigit(*c)) digits = FALSE;
       if(!digits) continue;
+      gchar *duplicate = g_strdup_printf("%s" G_DIR_SEPARATOR_S "%.*s", dir,
+                                         (int)(len - strlen(DT_DTDATA_EXT)), name);
+      const gboolean other = dt_image_is_other_image(image_path, duplicate);
+      g_free(duplicate);
+      if(other) continue;
     }
     list = g_list_prepend(list, g_build_filename(dir, name, NULL));
   }

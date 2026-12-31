@@ -73,7 +73,9 @@ changes (where available).
 
 ## Bug Fixes
 
-- N/A
+- Importing or deleting an image no longer uses the sidecar files of
+  another image with the same name and a number at the end, like
+  IMG.jpg and IMG_01.jpg. The edits of the other image could be lost.
 
 ## Lua
 
