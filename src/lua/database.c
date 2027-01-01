@@ -119,6 +119,11 @@ int dt_lua_copy_image(lua_State *L)
   {
     new_image = dt_image_copy(imgid, filmid);
   }
+  if(!dt_is_valid_imgid(new_image))
+  {
+    lua_pushnil(L);
+    return 1;
+  }
   luaA_push(L, dt_lua_image_t, &new_image);
   return 1;
 }

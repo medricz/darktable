@@ -218,7 +218,9 @@ static int32_t _generic_dt_control_fileop_images_job_run
   double prev_time = 0;
   while(t && !_job_cancelled(job))
   {
-    const gboolean success = fileop_callback(GPOINTER_TO_INT(t->data), film_id) != -1;
+    const int32_t res = fileop_callback(GPOINTER_TO_INT(t->data), film_id);
+    // a copy returns the id of the new image
+    const gboolean success = is_copy ? dt_is_valid_imgid(res) : res != -1;
     completeSuccess &= success;
     t = g_list_next(t);
     fraction += 1.0 / total;

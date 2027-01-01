@@ -2967,6 +2967,32 @@ gboolean dt_image_move(const dt_imgid_t imgid,
   return dt_image_rename(imgid, filmid, NULL);
 }
 
+static gboolean _same_file_content(const gchar *path1, const gchar *path2)
+{
+  // opening a named pipe would wait forever
+  GStatBuf st1, st2;
+  if(g_stat(path1, &st1) != 0 || !S_ISREG(st1.st_mode)
+     || g_stat(path2, &st2) != 0 || !S_ISREG(st2.st_mode)
+     || st1.st_size != st2.st_size)
+    return FALSE;
+
+  FILE *file1 = g_fopen(path1, "rb");
+  FILE *file2 = g_fopen(path2, "rb");
+  gboolean same = file1 && file2;
+  size_t length = 1;
+  while(same && length > 0)
+  {
+    char buf1[8192], buf2[8192];
+    length = fread(buf1, 1, sizeof(buf1), file1);
+    same = fread(buf2, 1, sizeof(buf2), file2) == length
+      && !memcmp(buf1, buf2, length)
+      && !ferror(file1) && !ferror(file2);
+  }
+  if(file1) fclose(file1);
+  if(file2) fclose(file2);
+  return same;
+}
+
 dt_imgid_t dt_image_copy_rename(const dt_imgid_t imgid,
                                 const dt_filmid_t filmid,
                                 const gchar *newname)
@@ -2974,6 +3000,7 @@ dt_imgid_t dt_image_copy_rename(const dt_imgid_t imgid,
   dt_imgid_t newid = NO_IMGID;
   sqlite3_stmt *stmt;
   gchar srcpath[PATH_MAX] = { 0 };
+  gchar *destpath = NULL;
   gchar *newdir = NULL;
   gchar *filename = NULL;
   gchar *oldFilename = NULL;
@@ -2994,7 +3021,6 @@ dt_imgid_t dt_image_copy_rename(const dt_imgid_t imgid,
   {
     dt_image_full_path(imgid, srcpath, sizeof(srcpath), NULL);
     oldFilename = g_path_get_basename(srcpath);
-    gchar *destpath;
     if(newname)
     {
       newFilename = g_strdup(newname);
@@ -3022,19 +3048,19 @@ dt_imgid_t dt_image_copy_rename(const dt_imgid_t imgid,
     }
     g_free(newdir);
     newdir = NULL;
-    g_free(destpath);
-    destpath = NULL;
   }
 
   if(dest)
   {
     // copy image to new folder
-    // if image file already exists, continue
+    // if the same image file already exists, continue: it can be there
+    // because a duplicate has been copied before
     GError *gerror = NULL;
-    gboolean copyStatus =
+    const gboolean copyStatus =
       g_file_copy(src, dest, G_FILE_COPY_NONE, NULL, NULL, NULL, &gerror);
+    const gboolean exists = g_error_matches(gerror, G_IO_ERROR, G_IO_ERROR_EXISTS);
 
-    if(copyStatus || g_error_matches(gerror, G_IO_ERROR, G_IO_ERROR_EXISTS))
+    if(copyStatus || (exists && _same_file_content(srcpath, destpath)))
     {
       const int64_t new_image_position = create_next_image_position();
 
@@ -3229,11 +3255,16 @@ dt_imgid_t dt_image_copy_rename(const dt_imgid_t imgid,
       dt_print(DT_DEBUG_ALWAYS,
                "[dt_image_copy_rename] Failed to copy image %s: %s",
                srcpath, gerror->message);
+      if(exists)
+        dt_control_log(_("error copying `%s' -> `%s': file exists"), srcpath, destpath);
+      else
+        dt_control_log(_("error copying `%s' -> `%s'"), srcpath, destpath);
     }
     g_object_unref(dest);
     g_object_unref(src);
     g_clear_error(&gerror);
   }
+  g_free(destpath);
   g_free(oldFilename);
   g_free(newFilename);
 

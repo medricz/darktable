@@ -21,6 +21,7 @@
 #include <setjmp.h>
 #include <string.h>
 #include <cmocka.h>
+#include <glib/gstdio.h>
 
 #include "catalog_fixture.h"
 #include "common/database.h"
@@ -312,6 +313,54 @@ static void test_group_members(void **state)
   assert_int_equal(_count("SELECT COUNT(*) FROM main.selected_images"), 2);
 }
 
+// a copy must not take a different file with the same name for the image
+static void test_copy_same_name(void **state)
+{
+  const dt_imgid_t cr2 = dt_test_catalog_image("mire1.cr2");
+  gchar *dir = g_dir_make_tmp("dt-copy-test-XXXXXX", NULL);
+  assert_non_null(dir);
+  gchar *path = g_build_filename(dir, "mire1.cr2", NULL);
+
+  // the other file has the same size, only the last byte is different
+  char source[PATH_MAX] = { 0 };
+  dt_image_full_path(cr2, source, sizeof(source), NULL);
+  gchar *other = NULL;
+  gsize size = 0;
+  assert_true(g_file_get_contents(source, &other, &size, NULL));
+  other[size - 1] ^= 1;
+  assert_true(g_file_set_contents(path, other, size, NULL));
+
+  dt_film_t film;
+  dt_film_init(&film);
+  const dt_filmid_t filmid = dt_film_new(&film, dir);
+  dt_film_cleanup(&film);
+
+  assert_int_equal(dt_image_copy(cr2, filmid), NO_IMGID);
+  assert_int_equal(dt_film_count_images(filmid), 0);
+  gchar *content = NULL;
+  gsize content_size = 0;
+  assert_true(g_file_get_contents(path, &content, &content_size, NULL));
+  assert_int_equal(content_size, size);
+  assert_memory_equal(content, other, size);
+  g_free(content);
+  g_free(other);
+
+  // the second copy finds the file of the first one, as for a duplicate
+  g_remove(path);
+  const dt_imgid_t first = dt_image_copy(cr2, filmid);
+  const dt_imgid_t second = dt_image_copy(cr2, filmid);
+  assert_true(dt_is_valid_imgid(first));
+  assert_true(dt_is_valid_imgid(second));
+  assert_int_equal(dt_film_count_images(filmid), 2);
+
+  dt_image_remove(first);
+  dt_image_remove(second);
+  g_remove(path);
+  g_rmdir(dir);
+  g_free(path);
+  g_free(dir);
+}
+
 int main(int argc, char *argv[])
 {
   const struct CMUnitTest tests[] = {
@@ -326,6 +375,7 @@ int main(int argc, char *argv[])
     cmocka_unit_test(test_film_by_access),
     cmocka_unit_test(test_jobs_queries),
     cmocka_unit_test(test_group_members),
+    cmocka_unit_test(test_copy_same_name),
   };
   return cmocka_run_group_tests(tests, dt_test_catalog_setup, dt_test_catalog_teardown);
 }

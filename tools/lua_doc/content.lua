@@ -395,11 +395,11 @@ darktable.database.move_image:add_parameter("film",types.dt_lua_film_t,[[The fil
 darktable.database.move_image:set_main_parent(darktable.database)
 darktable.database.copy_image:set_text([[Physically copies an image to another film.]]..para()..
 [[This will copy the image file and the related XMP to the directory of the new film]]..para()..
-[[If there is already a file with the same name as the image file, it will create a duplicate from that file instead]]..para()..
+[[If there is already a different file with the same name, nothing is copied]]..para()..
 [[Note that the parameter order is not relevant.]])
 darktable.database.copy_image:add_parameter("image",types.dt_lua_image_t,[[The image to copy]])
 darktable.database.copy_image:add_parameter("film",types.dt_lua_film_t,[[The film to copy to]])
-darktable.database.copy_image:add_return(types.dt_lua_image_t,[[The new image]])
+darktable.database.copy_image:add_return(types.dt_lua_image_t,[[The new image, or nil if it could not be copied]])
 darktable.database.copy_image:set_main_parent(darktable.database)
 darktable.collection:set_text([[Allows to access the currently worked on images, i.e the ones selected by the collection lib. Filtering (rating etc) does not change that collection.]])
 
