@@ -22,7 +22,6 @@
 #include "imageio/imageio_module.h"
 #include "imageio/format/imageio_format_api.h"
 #include "gui/gtk.h"
-#include <glib/gstdio.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,12 +52,9 @@ int write_image(dt_imageio_module_data_t *data, const char *filename, const void
 
   // we got a copy of the file, now write the xmp data
   xmpfile = g_strconcat(targetfile, ".xmp", NULL);
-  if(dt_exif_xmp_write(imgid, xmpfile, FALSE) != 0)
-  {
-    // something went wrong, unlink the copied image.
-    g_unlink(targetfile);
-    goto END;
-  }
+  // on an error the image stays. if it was there before and couldn't be
+  // overwritten, it isn't our copy and may even be the source
+  if(dt_exif_xmp_write(imgid, xmpfile, FALSE) != 0) goto END;
 
   status = 0;
 END:

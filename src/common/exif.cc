@@ -28,6 +28,15 @@
 #include <time.h>
 #include <unistd.h>
 #include <zlib.h>
+#ifdef _WIN32
+#include <io.h>
+#endif
+#ifdef __linux__
+#include <fcntl.h>
+#include <linux/magic.h>
+#include <sys/vfs.h>
+#include <sys/xattr.h>
+#endif
 
 #include <array>
 #include <cassert>
@@ -6933,6 +6942,114 @@ gboolean dt_exif_xmp_attach_export(const dt_imgid_t imgid,
   }
 }
 
+// write content to the file and close it, returns 0 or errno.
+// with sync it waits until the content is on the disk.
+// Using std::ofstream isn't possible here -- on Windows it
+// doesn't support Unicode filenames with mingw.
+static int _write_and_close(FILE *fout, const std::string &content, const gboolean sync)
+{
+  if(!fout) return errno;
+  int err = fwrite(content.data(), 1, content.size(), fout) == content.size()
+            && fflush(fout) == 0 ? 0 : errno;
+  if(sync && !err)
+  {
+#ifdef _WIN32
+    const int result = _commit(_fileno(fout));
+#else
+    const int result = fsync(fileno(fout));
+#endif
+    // not all file systems can sync
+    if(result != 0 && errno != EINVAL && errno != ENOSYS && errno != ENOTSUP) err = errno;
+  }
+  if(fclose(fout) != 0 && !err) err = errno;
+  return err;
+}
+
+// an access list or a tag of a file would be lost with a new file
+static gboolean _has_attributes(const char *filename)
+{
+#ifdef __linux__
+  char names[4096];
+  const ssize_t size = listxattr(filename, names, sizeof(names));
+  if(size < 0) return errno == ERANGE;
+  for(const char *name = names; name < names + size; name += strlen(name) + 1)
+    if(g_str_has_prefix(name, "user.") || !strcmp(name, "system.posix_acl_access"))
+      return TRUE;
+#endif
+  return FALSE;
+}
+
+// write a new file and rename it over the old one, so that a full disk or a crash
+// can't destroy the old content. returns 0 or errno.
+// *replaced is FALSE without an error if this isn't possible
+static int _replace_file(const char *filename, const std::string &content, gboolean *replaced)
+{
+  *replaced = FALSE;
+
+  std::string path = filename;
+#ifndef _WIN32
+  // a symbolic link stays, the file it points to is replaced
+  char *real = realpath(filename, NULL);
+  if(real) path = real;
+  free(real);
+#endif
+
+  // a new file would break hard links
+  GStatBuf old_st, tmp_st;
+  if(g_lstat(path.c_str(), &old_st) != 0
+     || !S_ISREG(old_st.st_mode)
+     || old_st.st_nlink != 1
+     || g_access(path.c_str(), W_OK) != 0
+     || _has_attributes(path.c_str()))
+    return 0;
+
+  // a short name, so that it's never too long
+  gchar *dir = g_path_get_dirname(path.c_str());
+  gchar *tmp = g_build_filename(dir, "xmp-XXXXXX.tmp", NULL);
+  g_free(dir);
+  int err = 0;
+  const int fd = g_mkstemp(tmp);
+  if(fd >= 0)
+  {
+    FILE *fout = NULL;
+    // it can't belong to someone else, or have the access list of the folder
+    if(g_stat(tmp, &tmp_st) == 0
+#ifndef _WIN32 // not set there
+       && old_st.st_uid == tmp_st.st_uid
+       && old_st.st_gid == tmp_st.st_gid
+#endif
+       && !_has_attributes(tmp)
+       && (fout = fdopen(fd, "wb")))
+    {
+      err = _write_and_close(fout, content, TRUE);
+      *replaced = !err
+                  // some disks refuse every chmod, even to the same rights
+                  && (tmp_st.st_mode == old_st.st_mode
+                      || g_chmod(tmp, old_st.st_mode & 07777) == 0)
+                  && g_rename(tmp, path.c_str()) == 0;
+      if(!err && !*replaced && errno == ENOSPC) err = errno;
+    }
+    else
+      close(fd);
+    if(!*replaced) g_unlink(tmp);
+  }
+  else if(errno != EACCES && errno != EPERM)
+    err = errno;
+  g_free(tmp);
+
+#ifdef __linux__
+  // FAT reuses the space of the old file before the rename is on the disk
+  struct statfs fs;
+  if(*replaced && statfs(path.c_str(), &fs) == 0 && fs.f_type == MSDOS_SUPER_MAGIC)
+  {
+    const int fat_fd = g_open(path.c_str(), O_RDONLY);
+    if(fat_fd >= 0) fsync(fat_fd);
+    if(fat_fd >= 0) close(fat_fd);
+  }
+#endif
+  return err;
+}
+
 // Write XMP sidecar file: returns TRUE in case of errors.
 gboolean dt_exif_xmp_write(const dt_imgid_t imgid,
                            const char *filename,
@@ -7015,21 +7132,22 @@ gboolean dt_exif_xmp_write(const dt_imgid_t imgid,
 
     if(write_sidecar)
     {
-      // Using std::ofstream isn't possible here -- on Windows it
-      // doesn't support Unicode filenames with mingw.
-      errno = 0;
-      FILE *fout = g_fopen(filename, "wb");
-      if(fout)
+      const std::string content = xml_header + xmpPacket;
+      gboolean replaced;
+      int err = _replace_file(filename, content, &replaced);
+      if(!replaced && !err)
       {
-        fprintf(fout, "%s", xml_header);
-        fprintf(fout, "%s", xmpPacket.c_str());
-        fclose(fout);
+        FILE *fout = g_fopen(filename, "wb");
+        err = _write_and_close(fout, content, FALSE);
+        // loading a cut off file would delete the edits in the database,
+        // an empty one isn't loaded
+        if(err && fout && (fout = g_fopen(filename, "wb"))) fclose(fout);
       }
-      else
+      if(err)
       {
         dt_print(DT_DEBUG_ALWAYS,
-                 "cannot write XMP file '%s': '%s'", filename, strerror(errno));
-        dt_control_log(_("cannot write XMP file '%s': '%s'"), filename, strerror(errno));
+                 "cannot write XMP file '%s': '%s'", filename, strerror(err));
+        dt_control_log(_("cannot write XMP file '%s': '%s'"), filename, strerror(err));
         return TRUE;
       }
     }
