@@ -2089,7 +2089,9 @@ gboolean dt_lightroom_import(dt_imgid_t imgid, dt_develop_t *dev, gboolean iauto
 
   if(dev == NULL && data.has_rating)
   {
-    dt_ratings_apply_on_image(imgid, data.rating, FALSE, FALSE, FALSE);
+    // rejected is -1 in the XMP
+    const int rating = data.rating == -1 ? DT_VIEW_REJECT : data.rating;
+    dt_ratings_apply_on_image(imgid, rating, FALSE, FALSE, FALSE);
 
     if(imported[0]) g_strlcat(imported, ", ", sizeof(imported));
     g_strlcat(imported, _("rating"), sizeof(imported));

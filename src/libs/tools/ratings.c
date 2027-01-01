@@ -96,7 +96,7 @@ static void _lib_ratings_button_press_callback(GtkGestureSingle *gesture, int n_
   if(rating < 0) return;
 
   GList *imgs = dt_act_on_get_images(FALSE, TRUE, FALSE);
-  dt_ratings_apply_on_list(imgs, rating, TRUE);
+  dt_ratings_apply_on_list(imgs, rating, TRUE, TRUE);
   dt_collection_update_query(darktable.collection, DT_COLLECTION_CHANGE_RELOAD,
                              DT_COLLECTION_PROP_RATING_RANGE, imgs);
   

@@ -177,15 +177,17 @@ static void _ratings_log_multi(const GList *imgs,
 // and rating increase/decrease.
 static void _ratings_apply(const GList *imgs,
                            const int rating,
+                           const gboolean single_star_toggle,
                            GList **undo,
                            const gboolean undo_on)
 {
-  // REJECTION and SINGLE_STAR rating can have a toggle effect
-  // but we only toggle off if ALL images have that rating
+  // REJECTION and SINGLE_STAR rating can have a toggle effect if the
+  // user sets them, but not if they come from an import or a paste.
+  // we only toggle off if ALL images have that rating
   // so we need to check every image first
   gboolean toggle = FALSE;
 
-  if(rating == DT_VIEW_REJECT)
+  if(single_star_toggle && rating == DT_VIEW_REJECT)
   {
     toggle = TRUE;
     for(const GList *images = imgs; images; images = g_list_next(images))
@@ -197,7 +199,9 @@ static void _ratings_apply(const GList *imgs,
       }
     }
   }
-  else if(!dt_conf_get_bool("rating_one_double_tap") && (rating == DT_VIEW_STAR_1))
+  else if(single_star_toggle
+          && !dt_conf_get_bool("rating_one_double_tap")
+          && (rating == DT_VIEW_STAR_1))
   {
     toggle = TRUE;
     for(const GList *images = imgs; images; images = g_list_next(images))
@@ -235,6 +239,7 @@ static void _ratings_apply(const GList *imgs,
 
 void dt_ratings_apply_on_list(const GList *img,
                               const int rating,
+                              const gboolean single_star_toggle,
                               const gboolean undo_on)
 {
   if(!g_list_is_empty(img))
@@ -244,7 +249,7 @@ void dt_ratings_apply_on_list(const GList *img,
     if(undo_on)
       dt_undo_start_group(darktable.undo, DT_UNDO_RATINGS);
 
-    _ratings_apply(img, rating, &undo, undo_on);
+    _ratings_apply(img, rating, single_star_toggle, &undo, undo_on);
 
     if(undo_on)
     {
@@ -276,7 +281,7 @@ void dt_ratings_apply_on_image(const dt_imgid_t imgid,
     if(group_on)
       dt_grouping_add_grouped_images(&imgs);
 
-    _ratings_apply(imgs, rating, &undo, undo_on);
+    _ratings_apply(imgs, rating, single_star_toggle, &undo, undo_on);
 
     if(undo_on)
     {
@@ -328,7 +333,7 @@ static float _action_process_rating(gpointer target,
     }
 
     GList *imgs = dt_act_on_get_images(FALSE, TRUE, FALSE);
-    dt_ratings_apply_on_list(imgs, element, TRUE);
+    dt_ratings_apply_on_list(imgs, element, TRUE, TRUE);
 
     // if we are in darkroom we show a message as there might be no
     // other indication.

@@ -2147,9 +2147,7 @@ gboolean dt_bridge_set_rating(void *imgids_jsonarray, int rating,
   // what _ratings_apply_to_image() tests for, and it leaves the star count alone
   const int target = reject ? DT_VIEW_REJECT : rating;
 
-  // ratings.c:_ratings_apply() toggles reject and one star back off when every
-  // image already holds them, a keyboard affordance no API caller asked for.
-  // dropping those images makes the call idempotent and stops the test passing
+  // images that already hold the rating need no new sidecar
   GList *todo = NULL;
   for(GList *i = l; i; i = g_list_next(i))
     if(dt_ratings_get(GPOINTER_TO_INT(i->data)) != target)
@@ -2158,7 +2156,7 @@ gboolean dt_bridge_set_rating(void *imgids_jsonarray, int rating,
 
   if(todo)
   {
-    dt_ratings_apply_on_list(todo, target, FALSE);
+    dt_ratings_apply_on_list(todo, target, FALSE, FALSE);
     for(GList *i = todo; i; i = g_list_next(i))
       dt_image_write_sidecar_file(GPOINTER_TO_INT(i->data));
     g_list_free(todo);

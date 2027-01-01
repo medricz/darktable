@@ -26,7 +26,12 @@
 #include "common/image_cache.h"
 #include "common/database.h"
 #include "common/debug.h"
+#include "common/film.h"
 #include "common/metadata.h"
+#include "common/ratings.h"
+#include "views/view.h"
+
+#include <glib/gstdio.h>
 
 static gchar *_ids(const dt_imgid_t a, const dt_imgid_t b)
 {
@@ -131,12 +136,81 @@ static void test_get_versions(void **state)
   g_list_free_full(versions, dt_metadata_version_free);
 }
 
+// one star and rejected toggle when they are set by hand, not by a paste
+static void test_ratings_toggle(void **state)
+{
+  const dt_imgid_t cr2 = dt_test_catalog_image("mire1.cr2");
+  GList *imgs = g_list_prepend(NULL, GINT_TO_POINTER(cr2));
+  const int ratings[] = { DT_VIEW_STAR_1, DT_VIEW_REJECT };
+
+  for(int i = 0; i < 2; i++)
+  {
+    dt_ratings_apply_on_list(imgs, DT_VIEW_STAR_3, FALSE, FALSE);
+    dt_ratings_apply_on_list(imgs, ratings[i], FALSE, FALSE);
+    assert_int_equal(dt_ratings_get(cr2), ratings[i]);
+    dt_ratings_apply_on_list(imgs, ratings[i], FALSE, FALSE);
+    assert_int_equal(dt_ratings_get(cr2), ratings[i]);
+    dt_ratings_apply_on_list(imgs, ratings[i], TRUE, FALSE);
+    assert_int_not_equal(dt_ratings_get(cr2), ratings[i]);
+  }
+  g_list_free(imgs);
+}
+
+static int _import_lightroom_rating(const dt_filmid_t filmid,
+                                    const char *dir,
+                                    const int rating)
+{
+  gchar *raw = g_strdup_printf("%s/rating%d.cr2", dir, rating);
+  gchar *xmp = g_strdup_printf("%s/rating%d.xmp", dir, rating);
+  gchar *text = g_strdup_printf
+    ("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">"
+     "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+     "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\""
+     " xmp:Rating=\"%d\"/></rdf:RDF></x:xmpmeta>", rating);
+  gchar *data = NULL;
+  gsize size = 0;
+  assert_true(g_file_get_contents(DT_TEST_IMAGES "/mire1.cr2", &data, &size, NULL));
+  assert_true(g_file_set_contents(raw, data, size, NULL));
+  assert_true(g_file_set_contents(xmp, text, -1, NULL));
+
+  const dt_imgid_t imgid = dt_image_import(filmid, raw, TRUE, FALSE);
+  assert_true(dt_is_valid_imgid(imgid));
+
+  g_remove(raw);
+  g_remove(xmp);
+  g_free(data);
+  g_free(text);
+  g_free(xmp);
+  g_free(raw);
+  return dt_ratings_get(imgid);
+}
+
+static void test_import_lightroom_rating(void **state)
+{
+  gchar *dir = g_dir_make_tmp("dt-lightroom-test-XXXXXX", NULL);
+  assert_non_null(dir);
+  dt_film_t film;
+  dt_film_init(&film);
+  const dt_filmid_t filmid = dt_film_new(&film, dir);
+  dt_film_cleanup(&film);
+  assert_true(dt_is_valid_filmid(filmid));
+
+  for(int rating = 1; rating <= 5; rating++)
+    assert_int_equal(_import_lightroom_rating(filmid, dir, rating), rating);
+  assert_int_equal(_import_lightroom_rating(filmid, dir, -1), DT_VIEW_REJECT);
+
+  g_rmdir(dir);
+  g_free(dir);
+}
+
 int main(int argc, char *argv[])
 {
   const struct CMUnitTest tests[] = {
     cmocka_unit_test(test_get_counts),
     cmocka_unit_test(test_definition_lifecycle),
     cmocka_unit_test(test_get_versions),
+    cmocka_unit_test(test_ratings_toggle),
+    cmocka_unit_test(test_import_lightroom_rating),
   };
   return cmocka_run_group_tests(tests, dt_test_catalog_setup, dt_test_catalog_teardown);
 }
