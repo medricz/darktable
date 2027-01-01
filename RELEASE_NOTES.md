@@ -53,7 +53,9 @@ changes (where available).
 
 ## UI/UX Improvements
 
-- N/A
+- Copying an image to a folder that has a different file with the same
+  name no longer looks as if it worked. Now a message is shown, also if
+  the copy fails for another reason.
 
 ## Performance Improvements
 
@@ -87,7 +89,7 @@ changes (where available).
 
 ### Bug Fixes
 
-- N/A
+- `copy_image` now returns nil if the image could not be copied.
 
 ### New Scripts
 
