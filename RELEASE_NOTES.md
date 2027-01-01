@@ -73,7 +73,8 @@ changes (where available).
 
 ## Bug Fixes
 
-- N/A
+- Importing images with a Lightroom XMP keeps a rating of one star, and
+  images with the rating -1 are imported as rejected.
 
 ## Lua
 
