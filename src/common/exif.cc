@@ -27,6 +27,7 @@
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
+#include <utime.h>
 #include <zlib.h>
 
 #include <array>
@@ -6933,6 +6934,60 @@ gboolean dt_exif_xmp_attach_export(const dt_imgid_t imgid,
   }
 }
 
+// write content from the start of the file and close it, returns 0 or errno.
+// with cut, whatever the file has after it is removed
+static int _write_and_close(FILE *fout, const std::string &content, const gboolean cut)
+{
+  setvbuf(fout, NULL, _IONBF, 0);
+  errno = 0;
+  const size_t size = content.size();
+  const size_t written = fwrite(content.data(), 1, size, fout);
+  // without the line break at the end it's still complete
+  const gboolean complete = written == size || (written + 1 == size && content.back() == '\n');
+  int err = 0;
+  if(!complete || (cut && ftruncate(fileno(fout), written) != 0)) err = errno ? errno : EIO;
+  // on a network share a full disk can be noticed only here
+  if(fclose(fout) != 0 && !err) err = errno;
+  return err;
+}
+
+// write the sidecar. if there is no room for the new content, try to put the old one back.
+// returns 0 or errno
+static int _write_sidecar(const char *filename, const std::string &content)
+{
+  gchar *buf = NULL;
+  gsize size = 0;
+  g_file_get_contents(filename, &buf, &size, NULL);
+  const std::string old(buf ? buf : "", size);
+  g_free(buf);
+  GStatBuf st;
+  const gboolean existed = g_stat(filename, &st) == 0;
+
+  // Using std::ofstream isn't possible here -- on Windows it
+  // doesn't support Unicode filenames with mingw.
+  FILE *fout = g_fopen(filename, "wb");
+  if(!fout) return errno;
+  // it's empty now. don't cut it, some network folders can't do that
+  const int err = _write_and_close(fout, content, FALSE);
+  if(!err) return 0;
+
+  // don't empty it again first, exFAT wouldn't have room for the old content then
+  fout = g_fopen(filename, "r+b");
+  if(!fout || _write_and_close(fout, old, TRUE) != 0)
+  {
+    // loading a cut off file would delete the edits in the database, an empty one isn't loaded
+    fout = g_fopen(filename, "wb");
+    if(fout) fclose(fout);
+  }
+  // keep the old time, or the crawler would offer the old content as newer than the database
+  if(existed)
+  {
+    struct utimbuf times = { st.st_atime, st.st_mtime };
+    g_utime(filename, &times);
+  }
+  return err;
+}
+
 // Write XMP sidecar file: returns TRUE in case of errors.
 gboolean dt_exif_xmp_write(const dt_imgid_t imgid,
                            const char *filename,
@@ -7015,21 +7070,13 @@ gboolean dt_exif_xmp_write(const dt_imgid_t imgid,
 
     if(write_sidecar)
     {
-      // Using std::ofstream isn't possible here -- on Windows it
-      // doesn't support Unicode filenames with mingw.
-      errno = 0;
-      FILE *fout = g_fopen(filename, "wb");
-      if(fout)
-      {
-        fprintf(fout, "%s", xml_header);
-        fprintf(fout, "%s", xmpPacket.c_str());
-        fclose(fout);
-      }
-      else
+      const std::string content = xml_header + xmpPacket;
+      const int err = _write_sidecar(filename, content);
+      if(err)
       {
         dt_print(DT_DEBUG_ALWAYS,
-                 "cannot write XMP file '%s': '%s'", filename, strerror(errno));
-        dt_control_log(_("cannot write XMP file '%s': '%s'"), filename, strerror(errno));
+                 "cannot write XMP file '%s': '%s'", filename, strerror(err));
+        dt_control_log(_("cannot write XMP file '%s': '%s'"), filename, strerror(err));
         return TRUE;
       }
     }

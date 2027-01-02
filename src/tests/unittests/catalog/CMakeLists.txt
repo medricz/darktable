@@ -3,8 +3,14 @@
 # call the src/common/ catalog functions directly, in milliseconds.
 set(DT_TEST_IMAGES "${CMAKE_SOURCE_DIR}/src/tests/integration/images")
 
+set(CATALOG_TESTS test_catalog_basics test_catalog_film test_catalog_metadata test_catalog_presets test_catalog_styles test_catalog_tags test_catalog_filter)
+if(NOT WIN32)
+  # limits the size of a file with setrlimit()
+  list(APPEND CATALOG_TESTS test_catalog_sidecar)
+endif()
+
 if(EXISTS "${DT_TEST_IMAGES}/mire1.cr2")
-  foreach(suite test_catalog_basics test_catalog_film test_catalog_metadata test_catalog_presets test_catalog_styles test_catalog_tags test_catalog_filter)
+  foreach(suite ${CATALOG_TESTS})
     add_cmocka_test(${suite}
                     SOURCES ${suite}.c catalog_fixture.c
                     LINK_LIBRARIES lib_darktable cmocka)
